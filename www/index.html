@@ -1,16 +1,94 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Résultats Foot</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:sans-serif;background:#0b1d12;color:#fff;margin:0;padding-bottom:70px}
+header{background:#0f2e1a;padding:14px;text-align:center;font-size:20px;font-weight:bold;color:#2ecc71}
+.onglets{display:flex;background:#0f2e1a}
+.onglets button{flex:1;padding:12px;border:0;background:none;color:#aaa;font-size:15px}
+.onglets button.actif{color:#2ecc71;border-bottom:3px solid #2ecc71}
+.zone{padding:10px}
+select,input{width:100%;padding:10px;font-size:16px;border-radius:8px;border:0;margin-bottom:8px}
+.modes{display:flex;gap:8px;margin-bottom:8px}
+.modes button,.btn{flex:1;padding:10px;border:0;border-radius:8px;background:#163d24;color:#fff;font-size:15px}
+.modes button.actif{background:#2ecc71;color:#000}
+.match{background:#163d24;border-radius:10px;padding:12px;margin:8px 0}
+.ligne{display:flex;justify-content:space-between;align-items:center;font-weight:bold}
+.ligne span:first-child,.ligne span:last-child{width:40%}
+.ligne span:last-child{text-align:right}
+.score{color:#2ecc71;font-size:18px}
+.date{font-size:12px;color:#aaa;margin-bottom:4px}
+.fav{display:flex;justify-content:space-between;align-items:center;margin-top:14px;color:#2ecc71;font-weight:bold}
+.fav button{background:#c0392b;border:0;color:#fff;border-radius:6px;padding:4px 10px}
+</style>
+</head>
+<body>
+<header>⚽ Résultats Foot</header>
+<div class="onglets">
+  <button id="t-afrique" class="actif" onclick="changerOnglet('afrique')">Afrique</button>
+  <button id="t-europe" onclick="changerOnglet('europe')">Europe</button>
+  <button id="t-favs" onclick="changerOnglet('favs')">Mes équipes</button>
+</div>
+
+<div class="zone" id="zone-ligues">
+  <select id="ligue" onchange="chargerMatchs(true)"></select>
+  <div class="modes">
+    <button id="m-past" class="actif" onclick="changerMode('past')">Résultats</button>
+    <button id="m-next" onclick="changerMode('next')">À venir</button>
+  </div>
+  <div id="liste">Chargement...</div>
+</div>
+
+<div class="zone" id="zone-favs" style="display:none">
+  <input id="nomEquipe" placeholder="Nom de l'équipe (ex : Arsenal, Horoya)">
+  <button class="btn" style="width:100%" onclick="ajouterFav()">➕ Ajouter</button>
+  <div id="listeFavs"></div>
+</div>
+
+<script>
+const API='https://www.thesportsdb.com/api/v1/json/123/';
+const EUROPE=[
+  {id:'4480',nom:'Ligue des champions'},
+  {id:'4481',nom:'Ligue Europa'},
+  {id:'4328',nom:'Premier League'},
+  {id:'4334',nom:'Ligue 1'},
+  {id:'4335',nom:'La Liga'},
+  {id:'4332',nom:'Serie A'},
+  {id:'4331',nom:'Bundesliga'},
+  {id:'4344',nom:'Portugal – Liga'},
+  {id:'4337',nom:'Pays-Bas – Eredivisie'}
+];
+const PAYS_AFRIQUE=['Guinea','Senegal','Ivory Coast','Mali','Cameroon','Morocco','Algeria','Egypt','Nigeria','South Africa'];
+let onglet='afrique',mode='past',compteur=0,liguesAfrique=null;
+
+const pause=ms=>new Promise(ok=>setTimeout(ok,ms));
+
 async function get(u){
   for(let essai=0;essai<3;essai++){
     try{
       const r=await fetch(API+u);
       if(r.ok){
         const t=await r.text();
-        if(t) return JSON.parse(t);
-        return {};
+        return t?JSON.parse(t):{};
       }
     }catch(e){}
-    await new Promise(ok=>setTimeout(ok,2000));
+    await pause(2000);
   }
   throw new Error('échec');
+}
+
+function carte(m){
+  const score=mode==='past'||m.intHomeScore!=null
+    ?`${m.intHomeScore??'-'} - ${m.intAwayScore??'-'}`
+    :(m.strTime?m.strTime.slice(0,5):'vs');
+  return `<div class="match">
+    <div class="date">${m.dateEvent||''} · ${m.strLeague||''}</div>
+    <div class="ligne"><span>${m.strHomeTeam}</span><span class="score">${score}</span><span>${m.strAwayTeam}</span></div>
+  </div>`;
 }
 
 async function chargerAfrique(){
@@ -19,12 +97,112 @@ async function chargerAfrique(){
     const c=localStorage.getItem('liguesAfrique');
     if(c){liguesAfrique=JSON.parse(c);return liguesAfrique;}
   }catch(e){}
-  liguesAfrique=[];
+  const res=[];
   for(const p of PAYS_AFRIQUE){
     const d=await get('search_all_leagues.php?s=Soccer&c='+encodeURIComponent(p)).catch(()=>({}));
-    (d.countries||[]).forEach(l=>liguesAfrique.push({id:l.idLeague,nom:p+' – '+l.strLeague}));
-    await new Promise(ok=>setTimeout(ok,300));
+    (d.countries||[]).forEach(l=>res.push({id:l.idLeague,nom:p+' – '+l.strLeague}));
+    await pause(300);
   }
-  try{localStorage.setItem('liguesAfrique',JSON.stringify(liguesAfrique))}catch(e){}
-  return liguesAfrique;
+  liguesAfrique=res;
+  try{if(res.length) localStorage.setItem('liguesAfrique',JSON.stringify(res))}catch(e){}
+  return res;
 }
+
+async function remplirLigues(){
+  const sel=document.getElementById('ligue');
+  sel.innerHTML='<option>Chargement...</option>';
+  const ligues=onglet==='afrique'?await chargerAfrique():EUROPE;
+  sel.innerHTML=ligues.map(l=>`<option value="${l.id}">${l.nom}</option>`).join('');
+  chargerMatchs(false);
+}
+
+async function chargerMatchs(compterPub){
+  const liste=document.getElementById('liste');
+  const id=document.getElementById('ligue').value;
+  if(!id){liste.innerHTML='Aucun championnat trouvé';return;}
+  liste.innerHTML='Chargement...';
+  if(compterPub) pubPleinEcran();
+  try{
+    const d=await get((mode==='past'?'eventspastleague.php?id=':'eventsnextleague.php?id=')+id);
+    let ev=d.events||[];
+    if(mode==='past') ev=ev.reverse();
+    liste.innerHTML=ev.length?ev.map(carte).join(''):'Aucun match disponible pour ce championnat';
+  }catch(e){liste.innerHTML='Erreur de connexion, réessaie dans un moment';}
+}
+
+function changerOnglet(o){
+  onglet=o;
+  ['afrique','europe','favs'].forEach(x=>document.getElementById('t-'+x).classList.toggle('actif',x===o));
+  document.getElementById('zone-ligues').style.display=o==='favs'?'none':'block';
+  document.getElementById('zone-favs').style.display=o==='favs'?'block':'none';
+  if(o==='favs') afficherFavs(); else remplirLigues();
+}
+
+function changerMode(m){
+  mode=m;
+  document.getElementById('m-past').classList.toggle('actif',m==='past');
+  document.getElementById('m-next').classList.toggle('actif',m==='next');
+  chargerMatchs(false);
+}
+
+function lireFavs(){try{return JSON.parse(localStorage.getItem('favs'))||[]}catch(e){return []}}
+function sauverFavs(f){try{localStorage.setItem('favs',JSON.stringify(f))}catch(e){}}
+
+async function ajouterFav(){
+  const nom=document.getElementById('nomEquipe').value.trim();
+  if(!nom) return;
+  const d=await get('searchteams.php?t='+encodeURIComponent(nom)).catch(()=>({}));
+  const eq=(d.teams||[]).find(t=>t.strSport==='Soccer');
+  if(!eq){alert('Équipe introuvable');return;}
+  const f=lireFavs();
+  if(!f.find(x=>x.id===eq.idTeam)) f.push({id:eq.idTeam,nom:eq.strTeam});
+  sauverFavs(f);
+  document.getElementById('nomEquipe').value='';
+  afficherFavs();
+}
+
+function supprimerFav(id){sauverFavs(lireFavs().filter(x=>x.id!==id));afficherFavs();}
+
+async function afficherFavs(){
+  const div=document.getElementById('listeFavs');
+  const f=lireFavs();
+  if(!f.length){div.innerHTML='<p>Ajoute tes équipes préférées.</p>';return;}
+  div.innerHTML='Chargement...';
+  let html='';
+  for(const eq of f){
+    const d=await get('eventslast.php?id='+eq.id).catch(()=>({}));
+    html+=`<div class="fav"><span>⭐ ${eq.nom}</span><button onclick="supprimerFav('${eq.id}')">✕</button></div>`;
+    html+=(d.results||[]).map(carte).join('')||'<p>Aucun résultat</p>';
+    await pause(300);
+  }
+  div.innerHTML=html;
+}
+
+/* ===== AdMob (IDs de TEST, à remplacer avant publication) ===== */
+const BANNIERE_ID='ca-app-pub-3940256099942544/6300978111';
+const PLEIN_ECRAN_ID='ca-app-pub-3940256099942544/1033173712';
+const AdMob=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.AdMob;
+
+async function initPubs(){
+  if(!AdMob) return;
+  try{
+    await AdMob.initialize();
+    await AdMob.showBanner({adId:BANNIERE_ID,adSize:'BANNER',position:'BOTTOM_CENTER',margin:0});
+    await AdMob.prepareInterstitial({adId:PLEIN_ECRAN_ID});
+  }catch(e){}
+}
+
+async function pubPleinEcran(){
+  compteur++;
+  if(!AdMob||compteur%5!==0) return;
+  try{
+    await AdMob.showInterstitial();
+    await AdMob.prepareInterstitial({adId:PLEIN_ECRAN_ID});
+  }catch(e){}
+}
+
+initPubs();
+remplirLigues();
+</script>
+</body>
+</html>
